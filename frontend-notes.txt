@@ -1,0 +1,116 @@
+====================================================
+EduBroadcast — Frontend Notes
+====================================================
+
+PROJECT STRUCTURE
+-----------------
+app/
+  (auth)/login/         — Login page (no sidebar/navbar)
+  (teacher)/            — Teacher route group + layout
+    teacher/dashboard/  — Stats + recent content
+    teacher/upload/     — Content upload form
+    teacher/my-content/ — Teacher's own content list
+  (principal)/          — Principal route group + layout
+    principal/dashboard/   — Stats + recent submissions
+    principal/approvals/   — Pending approval queue
+    principal/all-content/ — Full content table with filters
+  live/[teacherId]/     — Public broadcast page (no auth)
+
+components/
+  ui/         — shadcn-style base UI (Button, Input, Card, Badge, Dialog, Select, Toast, Textarea, Label)
+  shared/     — Sidebar, Navbar, StatusBadge, ScheduleBadge, StatsCard, EmptyState, SkeletonCard, Pagination
+  teacher/    — FileDropzone (drag & drop)
+  principal/  — RejectModal
+
+services/     — auth.service.js, content.service.js, approval.service.js
+hooks/        — useToast.js
+context/      — AuthContext.jsx
+lib/          — axios.js, mockData.js, mockStore.js, utils.js
+utils/        — constants.js, formatters.js
+
+
+AUTHENTICATION FLOW
+-------------------
+1. User submits login form (email + password)
+2. auth.service.login() validates against MOCK_USERS
+3. On success: token + user object saved to localStorage
+4. AuthContext hydrates from localStorage on mount
+5. User is redirected to their role's dashboard
+6. On 401 (via axios interceptor): token cleared, redirect to /login
+7. Logout: clears localStorage + AuthContext state
+
+
+ROLE-BASED ROUTING
+------------------
+- Teacher layout wraps /teacher/* routes and redirects non-teachers
+- Principal layout wraps /principal/* routes and redirects non-principals
+- /live/* is fully public — no authentication required
+- useEffect-based client-side guards (Next.js App Router)
+- Unauthenticated users are redirected to /login
+
+
+API INTEGRATION APPROACH
+-------------------------
+- All API calls go through services/ — NEVER directly in components
+- Components → hooks/context → services → (axios or mock)
+- lib/axios.js: Axios instance with request interceptor (attaches Bearer token)
+  and response interceptor (handles 401 → logout + redirect)
+- Currently: mock data with setTimeout delays to simulate network latency
+- To switch to real backend: replace mock return values in services with
+  actual axios calls (e.g., `return api.get('/content').then(r => r.data)`)
+- lib/mockStore.js: Shared in-memory store so mutations persist across services
+  during the same browser session
+
+
+STATE MANAGEMENT APPROACH
+--------------------------
+- AuthContext (global): user, token, role — only truly global state
+- Local useState: page data, filters, pagination (kept close to where it's used)
+- React Hook Form: all form state isolated inside forms
+- useToast: lightweight pub/sub for toast notifications
+- No Redux or heavy state library — not needed for this scope
+
+
+PERFORMANCE
+-----------
+- useMemo: filtered + searched content lists (handles 500+ items without lag)
+- useCallback: fetch functions to prevent unnecessary re-renders
+- Skeleton loaders on every async data view (better UX than spinners)
+- Pagination: 10 items per page — large lists never fully rendered at once
+- next/image not used for mock URLs; standard <img> with onError fallback
+
+
+SCHEDULING STATUS LOGIC
+-----------------------
+getScheduleStatus(startTime, endTime) in utils/formatters.js:
+  - now < startTime  → "scheduled" (yellow badge)
+  - now > endTime    → "expired"   (grey badge)
+  - otherwise        → "active"    (green badge)
+
+Content on the live page is filtered server-side (mock) to only return
+approved items where now is between startTime and endTime.
+
+
+LIVE PAGE POLLING
+-----------------
+/live/[teacherId] polls every 30 seconds via setInterval + useEffect.
+The interval is cleaned up on component unmount to prevent memory leaks.
+A manual refresh button is also available.
+
+
+DARK MODE
+---------
+Toggled via a button in the Navbar.
+Persists preference in localStorage as 'theme' key.
+Applied via Tailwind's 'dark' class on <html>.
+
+
+ASSUMPTIONS
+-----------
+1. A "file upload" in this mock context stores a local blob URL (createObjectURL).
+   In production, the file would be uploaded to S3/GCS and the URL stored in DB.
+2. JWT decoding is not implemented — user role is read from the login response
+   and stored in localStorage. Production should verify tokens server-side.
+3. The mock store resets on page refresh. A real backend would persist all data.
+4. All dates/times are displayed in the browser's local timezone (en-IN locale).
+5. Image fallbacks are handled gracefully with onError handlers.
